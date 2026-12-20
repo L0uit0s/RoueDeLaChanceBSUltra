@@ -1,24 +1,25 @@
 # 🎡 Roue de la chance
 
-Site statique (HTML / CSS / JavaScript, sans dépendance) : une roue entièrement personnalisable.
+Site statique (HTML / CSS / JavaScript, sans dépendance).
 
 ## Fonctionnalités
 
-- Nombre de récompenses illimité (minimum 2), nom et couleur au choix
-- Probabilité réglable pour chaque lot (un lot à 0 % ne sort jamais)
-- Boutons « Répartir équitablement » et « Ramener à 100 % »
+- 9 récompenses et probabilités **fixes** (aucune modification possible depuis la page)
 - Animation de rotation fluide, pointeur qui claque, ampoules clignotantes, confettis
 - Sons générés par le navigateur (whoosh, tic-tic des secteurs, fanfare), désactivables
-- Option : retirer le lot gagné de la roue
+- Historique des derniers tirages
 - Test intégré : simule 10 000 tirages et compare le résultat aux pourcentages
-- Réglages sauvegardés dans le navigateur (localStorage)
 
 ## Comment les pourcentages fonctionnent
 
 À chaque clic, le gagnant est tiré au sort **avant** l'animation, par un tirage pondéré
 (`crypto.getRandomValues`) : la chance d'un lot = son poids ÷ somme des poids.
 La roue est ensuite animée pour s'arrêter exactement dans le secteur du gagnant.
-La taille visuelle des parts n'influence donc jamais le résultat.
+
+## Changer les lots (côté code uniquement)
+
+Les récompenses sont dans le tableau `REWARDS` en haut de `script.js` (le total doit faire 100).
+La constante `MODE` choisit des parts proportionnelles aux chances (`'proportional'`) ou égales (`'equal'`).
 
 ## Publier sur GitHub Pages
 
