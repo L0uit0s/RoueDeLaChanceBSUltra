@@ -2,20 +2,38 @@
   'use strict';
 
   /* =====================================================================
-   *  Roue de la chance
+   *  Roue de la chance — récompenses FIXES
    *  - Le gagnant est TIRÉ AU SORT D'ABORD (tirage pondéré, crypto.getRandomValues),
    *    puis la roue est animée pour s'arrêter exactement sur ce gagnant.
    *    L'animation n'influence donc jamais les probabilités.
    * ===================================================================== */
 
   const TAU = Math.PI * 2;
-  const KEY = 'roue-de-la-chance-v2';
   const PALETTE = ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#9b5de5', '#f15bb5',
                    '#fb8500', '#00bbf9', '#8ac926', '#ff595e', '#6a4c93', '#1982c4'];
 
+  /* ---- RÉCOMPENSES (nom, probabilité en %) --------------------------------
+   * Pour les changer, il faut modifier ce tableau dans le code (le total doit faire 100).
+   * Aucune modification n'est possible depuis la page. */
+  const REWARDS = Object.freeze([
+    ['5 Menus Offerts', 20],
+    ['10 Menus Offerts', 17],
+    ['Second Tour de Roue', 15],
+    ["Pack Fêtes de fin d'année (1 produit de chaque sur la carte)", 13],
+    ["Pass « Invité d'honneur » (1 menu offert en venant accompagné, sur présentation du pass pendant 1 mois)", 11],
+    ['3 Bons Cadeaux à offrir à ses proches (5 Menus Offerts)', 9],
+    ['Pass Réduction de 10 % valable 1 semaine', 7],
+    ['Peluche Édition Limitée', 5],
+    ['2ème participation à la loterie', 3],
+  ].map(([name, weight], i) => Object.freeze({ name, weight, color: PALETTE[i % PALETTE.length] })));
+
+  const DURATION = 6000;          // durée d'un tour (ms)
+  const MODE = 'proportional';    // 'proportional' : parts proportionnelles aux chances | 'equal' : parts égales
+
+  const TOTAL = REWARDS.reduce((s, r) => s + r.weight, 0);
+
   const $ = (s) => document.querySelector(s);
   const mod = (a, n) => ((a % n) + n) % n;
-  const round2 = (x) => Math.round(x * 100) / 100;
   const fmt = (x) => Number(x.toFixed(2)).toLocaleString('fr-FR') + ' %';
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -27,104 +45,40 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /*  État                                                              */
-  /* ------------------------------------------------------------------ */
-  let uid = 0;
-  const newId = () => 'i' + (++uid) + Math.random().toString(36).slice(2, 7);
-
-  function defaults() {
-    return {
-      items: [
-        ['5 Menus Offerts', 20],
-        ['10 Menus Offerts', 17],
-        ['Second Tour de Roue', 15],
-        ["Pack Fêtes de fin d'année (1 produit de chaque sur la carte)", 13],
-        ['Pass « Invité d\'honneur » (1 menu offert en venant accompagné, sur présentation du pass pendant 1 mois)', 11],
-        ['3 Bons Cadeaux à offrir à ses proches (5 Menus Offerts)', 9],
-        ['Pass Réduction de 10 % valable 1 semaine', 7],
-        ['Peluche Édition Limitée', 5],
-        ['2ème participation à la loterie', 3],
-      ]
-        .map(([name, weight], i) => ({ id: newId(), name, weight, color: PALETTE[i % PALETTE.length] })),
-      mode: 'proportional',
-      removeWinner: false,
-      sound: true,
-      duration: 6,
-    };
-  }
-
-  function sanitize(s) {
-    if (!s || !Array.isArray(s.items) || s.items.length < 2) return defaults();
-    return {
-      items: s.items.map((it, i) => ({
-        id: newId(),
-        name: String((it && it.name) ?? '').slice(0, 120),
-        weight: Math.max(0, Number(it && it.weight) || 0),
-        color: /^#[0-9a-f]{6}$/i.test(it && it.color) ? it.color : PALETTE[i % PALETTE.length],
-      })),
-      mode: s.mode === 'equal' ? 'equal' : 'proportional',
-      removeWinner: !!s.removeWinner,
-      sound: s.sound !== false,
-      duration: Math.min(15, Math.max(2, Number(s.duration) || 6)),
-    };
-  }
-
-  function load() {
-    try { return sanitize(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return defaults(); }
-  }
-  function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* stockage indisponible */ }
-  }
-
-  let state = load();
-  let rot = 0;            // rotation actuelle de la roue (radians)
-  let spinning = false;
-  const history = [];
-
-  /* ------------------------------------------------------------------ */
   /*  Probabilités                                                      */
   /* ------------------------------------------------------------------ */
-  const totalWeight = (items = state.items) => items.reduce((s, it) => s + (it.weight > 0 ? it.weight : 0), 0);
 
   /** Tirage pondéré : P(i) = poids_i / somme des poids. */
-  function pickIndex(items) {
-    const total = totalWeight(items);
-    if (total <= 0) return -1;
-    const r = rand() * total;
-    let acc = 0, last = -1;
-    for (let i = 0; i < items.length; i++) {
-      const w = items[i].weight;
-      if (w <= 0) continue;
-      acc += w;
-      last = i;
+  function pickIndex() {
+    const r = rand() * TOTAL;
+    let acc = 0;
+    for (let i = 0; i < REWARDS.length; i++) {
+      acc += REWARDS[i].weight;
       if (r < acc) return i;
     }
-    return last; // sécurité contre les arrondis flottants
+    return REWARDS.length - 1; // sécurité contre les arrondis flottants
   }
 
-  /** Secteurs angulaires de chaque lot (en radians, repère de la roue). */
-  function geometry(items = state.items) {
-    const total = totalWeight(items);
-    const proportional = state.mode === 'proportional' && total > 0;
+  /** Secteurs angulaires de chaque lot (radians, repère de la roue). */
+  const GEO = (() => {
     let a = 0;
-    return items.map((it) => {
-      const span = proportional ? (Math.max(0, it.weight) / total) * TAU : TAU / items.length;
+    return REWARDS.map((r) => {
+      const span = MODE === 'proportional' ? (r.weight / TOTAL) * TAU : TAU / REWARDS.length;
       const g = { start: a, end: a + span };
       a += span;
       return g;
     });
-  }
+  })();
 
   /** Indice du secteur situé sous le pointeur (en haut) pour une rotation donnée. */
-  function segmentAt(geo, r) {
+  function segmentAt(r) {
     const a = mod(-Math.PI / 2 - r, TAU);
-    for (let i = 0; i < geo.length; i++) if (a >= geo[i].start && a < geo[i].end) return i;
-    for (let i = geo.length - 1; i >= 0; i--) if (geo[i].end - geo[i].start > 0) return i;
-    return 0;
+    for (let i = 0; i < GEO.length; i++) if (a >= GEO[i].start && a < GEO[i].end) return i;
+    return GEO.length - 1;
   }
 
   /* ------------------------------------------------------------------ */
-  /*  DOM                                                               */
+  /*  DOM / état                                                        */
   /* ------------------------------------------------------------------ */
   const wrap = $('#wheelWrap');
   const canvas = $('#wheel');
@@ -133,10 +87,12 @@
   const spinBtn = $('#spinBtn');
   const resultEl = $('#result');
   const historyEl = $('#history');
-  const listEl = $('#list');
-  const totalEl = $('#total');
-  const panel = $('#panel');
   const soundBtn = $('#soundBtn');
+
+  let rot = 0;
+  let spinning = false;
+  let soundOn = true;
+  const history = [];
 
   /* ------------------------------------------------------------------ */
   /*  Dessin de la roue                                                 */
@@ -179,8 +135,6 @@
     const c = size / 2;
     const rimW = size * 0.045;
     const R = c - rimW - 2;
-    const items = state.items;
-    const geo = geometry();
 
     // Bordure
     const grad = ctx.createLinearGradient(0, 0, size, size);
@@ -193,10 +147,8 @@
     ctx.fill();
 
     // Secteurs
-    items.forEach((it, i) => {
-      const g = geo[i];
-      const span = g.end - g.start;
-      if (span <= 0) return;
+    REWARDS.forEach((it, i) => {
+      const g = GEO[i];
       ctx.beginPath();
       ctx.moveTo(c, c);
       ctx.arc(c, c, R, g.start + rot, g.end + rot);
@@ -208,11 +160,10 @@
       ctx.stroke();
     });
 
-    // Libellés
-    items.forEach((it, i) => {
-      const g = geo[i];
+    // Libellés (sur plusieurs lignes si besoin)
+    REWARDS.forEach((it, i) => {
+      const g = GEO[i];
       const span = g.end - g.start;
-      if (span < 0.1) return; // part trop fine pour un texte
       ctx.save();
       ctx.translate(c, c);
       ctx.rotate(rot + (g.start + g.end) / 2);
@@ -220,13 +171,12 @@
       ctx.textBaseline = 'middle';
       ctx.fillStyle = textColorFor(it.color);
       const maxW = R * 0.64;
-      const full = it.name.trim() || '(sans nom)';
       const avail = Math.max(10, span * R * 0.62);   // hauteur disponible dans la part
       let fs = Math.max(9, Math.min(20, size * 0.036));
       let lines;
       for (;;) {
         ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
-        lines = wrapText(full, maxW);
+        lines = wrapText(it.name, maxW);
         const maxLines = Math.max(1, Math.floor(avail / (fs * 1.15)));
         if (lines.length <= maxLines) break;
         if (fs <= 9) {
@@ -274,7 +224,7 @@
       if (actx.state === 'suspended') actx.resume();
     } catch (e) { actx = null; }
   }
-  const canPlay = () => state.sound && actx;
+  const canPlay = () => soundOn && actx;
 
   function note(freq, start, dur, type, vol) {
     const t = actx.currentTime + start;
@@ -395,18 +345,6 @@
   /* ------------------------------------------------------------------ */
   const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
 
-  function setSpinning(v) {
-    spinning = v;
-    panel.classList.toggle('locked', v);
-    if (v) panel.setAttribute('inert', ''); else panel.removeAttribute('inert');
-    updateSpinBtn();
-  }
-
-  function updateSpinBtn() {
-    spinBtn.disabled = spinning || totalWeight() <= 0;
-    spinBtn.title = totalWeight() <= 0 ? 'Donne un poids supérieur à 0 à au moins une récompense' : '';
-  }
-
   function flickPointer() {
     if (reduceMotion || !pointer.animate) return;
     pointer.animate(
@@ -418,12 +356,9 @@
   function spin() {
     if (spinning) return;
     ensureAudio();
-    const items = state.items;
-    const idx = pickIndex(items);           // 1) le gagnant est décidé ici, par tirage pondéré
-    if (idx < 0) return;
 
-    const geo = geometry();                 // 2) on calcule l'angle d'arrêt dans SON secteur
-    const g = geo[idx];
+    const idx = pickIndex();                // 1) le gagnant est décidé ici, par tirage pondéré
+    const g = GEO[idx];                     // 2) on calcule l'angle d'arrêt dans SON secteur
     const target = g.start + (g.end - g.start) * (0.12 + 0.76 * rand());
     const desired = mod(-Math.PI / 2 - target, TAU);
     const delta = mod(desired - mod(rot, TAU), TAU);
@@ -431,43 +366,37 @@
 
     const from = rot;
     const to = rot + spins * TAU + delta;
-    const dur = state.duration * 1000;
-    let lastSeg = segmentAt(geo, rot);
-    const winner = items[idx];
-    const winnerPct = (winner.weight / totalWeight()) * 100;
+    let lastSeg = segmentAt(rot);
+    const winner = REWARDS[idx];
 
-    setSpinning(true);
-    resultEl.innerHTML = 'La roue tourne…';
+    spinning = true;
+    spinBtn.disabled = true;
+    resultEl.textContent = 'La roue tourne…';
     whooshSound();
 
     const t0 = performance.now();
     function frame(now) {
-      const t = Math.min(1, (now - t0) / dur);
+      const t = Math.min(1, (now - t0) / DURATION);
       rot = from + (to - from) * easeOutQuart(t);
-      const seg = segmentAt(geo, rot);
+      const seg = segmentAt(rot);
       if (seg !== lastSeg) { lastSeg = seg; tickSound(); flickPointer(); }
       draw();
       if (t < 1) { requestAnimationFrame(frame); return; }
       rot = mod(to, TAU);
-      finish(idx, winner, winnerPct);
+      finish(winner);
     }
     requestAnimationFrame(frame);
   }
 
-  function finish(idx, winner, pct) {
-    setSpinning(false);
+  function finish(winner) {
+    spinning = false;
+    spinBtn.disabled = false;
+    draw();
+    const pct = (winner.weight / TOTAL) * 100;
     showResult(winner, pct);
     addHistory(winner);
     fanfareSound();
     confetti(pct < 5 ? 260 : 150);
-
-    if (state.removeWinner && state.items.length > 2) {
-      state.items.splice(idx, 1);
-      resultEl.insertAdjacentHTML('beforeend', '<br><small>Ce lot a été retiré de la roue.</small>');
-      buildList();
-    } else {
-      draw();
-    }
   }
 
   function showResult(winner, pct) {
@@ -476,7 +405,7 @@
     top.textContent = '🎉 Résultat';
     const win = document.createElement('span');
     win.className = 'win';
-    win.textContent = winner.name.trim() || '(sans nom)';
+    win.textContent = winner.name;
     win.style.color = winner.color;
     win.style.textShadow = '0 1px 6px rgba(0,0,0,0.5)';
     const small = document.createElement('small');
@@ -488,7 +417,7 @@
   }
 
   function addHistory(winner) {
-    history.unshift({ name: winner.name.trim() || '(sans nom)', color: winner.color, time: new Date() });
+    history.unshift({ name: winner.name, color: winner.color, time: new Date() });
     if (history.length > 8) history.pop();
     historyEl.textContent = '';
     history.forEach((h) => {
@@ -506,130 +435,24 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /*  Liste des récompenses                                             */
-  /* ------------------------------------------------------------------ */
-  function buildList() {
-    listEl.textContent = '';
-    state.items.forEach((it) => {
-      const row = document.createElement('div');
-      row.className = 'row';
-      row.dataset.id = it.id;
-
-      const color = document.createElement('input');
-      color.type = 'color';
-      color.value = it.color;
-      color.setAttribute('aria-label', 'Couleur');
-      color.addEventListener('input', () => { it.color = color.value; refresh(); });
-
-      const name = document.createElement('input');
-      name.type = 'text';
-      name.value = it.name;
-      name.maxLength = 120;
-      name.placeholder = 'Nom du lot';
-      name.setAttribute('aria-label', 'Nom de la récompense');
-      name.addEventListener('input', () => { it.name = name.value; refresh(); });
-
-      const w = document.createElement('input');
-      w.type = 'number';
-      w.min = '0';
-      w.step = '0.1';
-      w.value = String(it.weight);
-      w.setAttribute('aria-label', 'Poids en pourcentage');
-      w.addEventListener('input', () => {
-        const v = parseFloat(String(w.value).replace(',', '.'));
-        it.weight = Number.isFinite(v) && v > 0 ? v : 0;
-        refresh();
-      });
-
-      const eff = document.createElement('span');
-      eff.className = 'eff';
-
-      const del = document.createElement('button');
-      del.type = 'button';
-      del.className = 'del';
-      del.textContent = '✕';
-      del.title = 'Supprimer';
-      del.setAttribute('aria-label', 'Supprimer cette récompense');
-      del.disabled = state.items.length <= 2;
-      del.addEventListener('click', () => {
-        if (state.items.length <= 2) return;
-        state.items = state.items.filter((x) => x.id !== it.id);
-        buildList();
-      });
-
-      row.append(color, name, w, eff, del);
-      listEl.append(row);
-    });
-    refresh();
-  }
-
-  function refresh() {
-    const total = totalWeight();
-    listEl.querySelectorAll('.row').forEach((row) => {
-      const it = state.items.find((x) => x.id === row.dataset.id);
-      if (!it) return;
-      row.querySelector('.eff').textContent = total > 0 ? '→ ' + fmt((it.weight / total) * 100) : '→ 0 %';
-    });
-
-    const ok = Math.abs(total - 100) < 0.005;
-    totalEl.className = 'total ' + (ok ? 'ok' : 'warn');
-    totalEl.textContent = '';
-    totalEl.append(`Total des poids : ${fmt(total)}`);
-    if (!ok) {
-      const s = document.createElement('small');
-      s.textContent = total > 0
-        ? ' — pas 100 %, les chances réelles sont recalculées (colonne « → »).'
-        : ' — ajoute au moins un poids supérieur à 0.';
-      totalEl.append(s);
-    }
-
-    updateSpinBtn();
-    draw();
-    save();
-  }
-
-  function equalize() {
-    const n = state.items.length;
-    const each = round2(100 / n);
-    state.items.forEach((it) => { it.weight = each; });
-    state.items[0].weight = round2(Math.max(0, each + (100 - each * n)));
-    buildList();
-  }
-
-  function normalize() {
-    const total = totalWeight();
-    if (total <= 0) { equalize(); return; }
-    state.items.forEach((it) => { it.weight = round2((Math.max(0, it.weight) * 100) / total); });
-    const diff = round2(100 - state.items.reduce((s, it) => s + it.weight, 0));
-    if (diff !== 0) {
-      const big = state.items.reduce((m, it) => (it.weight > m.weight ? it : m), state.items[0]);
-      big.weight = round2(Math.max(0, big.weight + diff));
-    }
-    buildList();
-  }
-
-  /* ------------------------------------------------------------------ */
-  /*  Test des probabilités                                             */
+  /*  Test des probabilités (10 000 tirages)                            */
   /* ------------------------------------------------------------------ */
   function simulate() {
     const N = 10000;
-    const items = state.items;
-    const total = totalWeight();
     const out = $('#simResult');
     out.textContent = '';
-    if (total <= 0) { out.textContent = 'Aucun poids supérieur à 0.'; return; }
 
-    const counts = new Array(items.length).fill(0);
-    for (let i = 0; i < N; i++) counts[pickIndex(items)]++;
+    const counts = new Array(REWARDS.length).fill(0);
+    for (let i = 0; i < N; i++) counts[pickIndex()]++;
 
-    items.forEach((it, i) => {
-      const expected = (it.weight / total) * 100;
+    REWARDS.forEach((it, i) => {
+      const expected = (it.weight / TOTAL) * 100;
       const observed = (counts[i] / N) * 100;
 
       const row = document.createElement('div');
       row.className = 'sim-row';
       const name = document.createElement('span');
-      name.textContent = it.name.trim() || '(sans nom)';
+      name.textContent = it.name;
       const nums = document.createElement('span');
       nums.className = 'nums';
       const b = document.createElement('b');
@@ -655,63 +478,17 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /*  Options & événements                                              */
+  /*  Événements & démarrage                                            */
   /* ------------------------------------------------------------------ */
-  function syncOptions() {
-    document.querySelectorAll('input[name="mode"]').forEach((r) => { r.checked = r.value === state.mode; });
-    $('#removeWinner').checked = state.removeWinner;
-    $('#duration').value = String(state.duration);
-    $('#durVal').textContent = String(state.duration);
-    soundBtn.textContent = state.sound ? '🔊 Son activé' : '🔇 Son coupé';
-    soundBtn.setAttribute('aria-pressed', String(state.sound));
-  }
-
-  document.querySelectorAll('input[name="mode"]').forEach((r) => {
-    r.addEventListener('change', () => { if (r.checked) { state.mode = r.value; refresh(); } });
-  });
-  $('#removeWinner').addEventListener('change', (e) => { state.removeWinner = e.target.checked; save(); });
-  $('#duration').addEventListener('input', (e) => {
-    state.duration = Number(e.target.value);
-    $('#durVal').textContent = String(state.duration);
-    save();
-  });
   soundBtn.addEventListener('click', () => {
-    state.sound = !state.sound;
-    if (state.sound) ensureAudio();
-    syncOptions();
-    save();
+    soundOn = !soundOn;
+    if (soundOn) ensureAudio();
+    soundBtn.textContent = soundOn ? '🔊 Son activé' : '🔇 Son coupé';
+    soundBtn.setAttribute('aria-pressed', String(soundOn));
   });
-
-  $('#addBtn').addEventListener('click', () => {
-    state.items.push({
-      id: newId(),
-      name: 'Nouveau lot',
-      weight: 10,
-      color: PALETTE[state.items.length % PALETTE.length],
-    });
-    buildList();
-    const rows = listEl.querySelectorAll('.row');
-    const last = rows[rows.length - 1];
-    if (last) { last.scrollIntoView({ block: 'nearest' }); const t = last.querySelector('input[type="text"]'); t.focus(); t.select(); }
-  });
-  $('#equalBtn').addEventListener('click', equalize);
-  $('#normBtn').addEventListener('click', normalize);
   $('#simBtn').addEventListener('click', simulate);
-  $('#resetBtn').addEventListener('click', () => {
-    if (!confirm('Réinitialiser la roue avec les réglages par défaut ?')) return;
-    state = defaults();
-    rot = 0;
-    $('#simResult').textContent = '';
-    syncOptions();
-    buildList();
-  });
   spinBtn.addEventListener('click', spin);
   window.addEventListener('resize', draw);
-
-  /* ------------------------------------------------------------------ */
-  /*  Démarrage                                                         */
-  /* ------------------------------------------------------------------ */
-  syncOptions();
-  buildList();
   window.addEventListener('load', draw);
+  draw();
 })();
