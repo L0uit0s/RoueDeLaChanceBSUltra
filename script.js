@@ -9,7 +9,7 @@
    * ===================================================================== */
 
   const TAU = Math.PI * 2;
-  const KEY = 'roue-de-la-chance-v1';
+  const KEY = 'roue-de-la-chance-v2';
   const PALETTE = ['#ef476f', '#ffd166', '#06d6a0', '#118ab2', '#9b5de5', '#f15bb5',
                    '#fb8500', '#00bbf9', '#8ac926', '#ff595e', '#6a4c93', '#1982c4'];
 
@@ -34,7 +34,17 @@
 
   function defaults() {
     return {
-      items: [['Perdu', 40], ['Petit lot', 25], ['Bonbon', 15], ['Cadeau', 10], ['Super cadeau', 7], ['Jackpot', 3]]
+      items: [
+        ['5 Menus Offerts', 20],
+        ['10 Menus Offerts', 17],
+        ['Second Tour de Roue', 15],
+        ["Pack Fêtes de fin d'année (1 produit de chaque sur la carte)", 13],
+        ['Pass « Invité d\'honneur » (1 menu offert en venant accompagné, sur présentation du pass pendant 1 mois)', 11],
+        ['3 Bons Cadeaux à offrir à ses proches (5 Menus Offerts)', 9],
+        ['Pass Réduction de 10 % valable 1 semaine', 7],
+        ['Peluche Édition Limitée', 5],
+        ['2ème participation à la loterie', 3],
+      ]
         .map(([name, weight], i) => ({ id: newId(), name, weight, color: PALETTE[i % PALETTE.length] })),
       mode: 'proportional',
       removeWinner: false,
@@ -48,7 +58,7 @@
     return {
       items: s.items.map((it, i) => ({
         id: newId(),
-        name: String((it && it.name) ?? '').slice(0, 40),
+        name: String((it && it.name) ?? '').slice(0, 120),
         weight: Math.max(0, Number(it && it.weight) || 0),
         color: /^#[0-9a-f]{6}$/i.test(it && it.color) ? it.color : PALETTE[i % PALETTE.length],
       })),
@@ -137,6 +147,26 @@
     return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#1b1038' : '#ffffff';
   }
 
+  /** Découpe un texte en lignes qui tiennent dans maxW (police du contexte courant). */
+  function wrapText(text, maxW) {
+    const lines = [];
+    let cur = '';
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+      const test = cur ? cur + ' ' + word : word;
+      if (ctx.measureText(test).width <= maxW) { cur = test; continue; }
+      if (cur) lines.push(cur);
+      cur = word;
+      while (ctx.measureText(cur).width > maxW && cur.length > 1) {
+        let k = cur.length - 1;
+        while (k > 1 && ctx.measureText(cur.slice(0, k)).width > maxW) k--;
+        lines.push(cur.slice(0, k));
+        cur = cur.slice(k);
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines.length ? lines : [''];
+  }
+
   function draw() {
     const size = wrap.clientWidth;
     if (!size) return;
@@ -188,14 +218,29 @@
       ctx.rotate(rot + (g.start + g.end) / 2);
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
-      const fs = Math.max(10, Math.min(22, size * 0.04, span * R * 0.35));
-      ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
       ctx.fillStyle = textColorFor(it.color);
-      const maxW = R * 0.62;
+      const maxW = R * 0.64;
       const full = it.name.trim() || '(sans nom)';
-      let t = full;
-      while (t.length > 1 && ctx.measureText(t === full ? t : t + '…').width > maxW) t = t.slice(0, -1);
-      ctx.fillText(t === full ? t : t + '…', R - 16, 0);
+      const avail = Math.max(10, span * R * 0.62);   // hauteur disponible dans la part
+      let fs = Math.max(9, Math.min(20, size * 0.036));
+      let lines;
+      for (;;) {
+        ctx.font = `700 ${fs}px system-ui, "Segoe UI", sans-serif`;
+        lines = wrapText(full, maxW);
+        const maxLines = Math.max(1, Math.floor(avail / (fs * 1.15)));
+        if (lines.length <= maxLines) break;
+        if (fs <= 9) {
+          lines = lines.slice(0, maxLines);
+          let last = lines[maxLines - 1];
+          while (last.length > 1 && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+          lines[maxLines - 1] = last + '…';
+          break;
+        }
+        fs -= 1;
+      }
+      const lh = fs * 1.15;
+      const y0 = -((lines.length - 1) * lh) / 2;
+      lines.forEach((line, k) => ctx.fillText(line, R - 16, y0 + k * lh));
       ctx.restore();
     });
 
@@ -479,7 +524,7 @@
       const name = document.createElement('input');
       name.type = 'text';
       name.value = it.name;
-      name.maxLength = 40;
+      name.maxLength = 120;
       name.placeholder = 'Nom du lot';
       name.setAttribute('aria-label', 'Nom de la récompense');
       name.addEventListener('input', () => { it.name = name.value; refresh(); });
