@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roue de la chance</title>
+  <meta name="description" content="Roue de la chance personnalisable : récompenses, couleurs et probabilités au choix.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>🎡 Roue de la chance</h1>
+    <p>Crée tes récompenses, règle leurs probabilités, fais tourner !</p>
+  </header>
+
+  <main class="layout">
+    <!-- ===== Roue ===== -->
+    <section class="stage" aria-label="Roue">
+      <div class="wheel-wrap" id="wheelWrap">
+        <div class="pointer" id="pointer" aria-hidden="true"></div>
+        <canvas id="wheel" aria-label="Roue de la chance"></canvas>
+        <button id="spinBtn" class="hub" type="button">TOURNER</button>
+      </div>
+
+      <div id="result" class="result" aria-live="polite">Appuie sur <strong>TOURNER</strong> pour tenter ta chance&nbsp;!</div>
+
+      <div class="toolbar">
+        <button id="soundBtn" class="ghost" type="button" aria-pressed="true">🔊 Son activé</button>
+      </div>
+
+      <div class="card history">
+        <h2>Derniers tirages</h2>
+        <ol id="history" class="history-list"><li class="muted">Aucun tirage pour l'instant.</li></ol>
+      </div>
+    </section>
+
+    <!-- ===== Réglages ===== -->
+    <section class="panel" id="panel" aria-label="Réglages">
+      <div class="card">
+        <h2>Récompenses</h2>
+        <div class="legend">
+          <span>Couleur</span><span>Nom</span><span>Poids (%)</span><span>Chance réelle</span><span></span>
+        </div>
+        <div id="list" class="list"></div>
+
+        <div id="total" class="total"></div>
+
+        <div class="btn-row">
+          <button id="addBtn" type="button">+ Ajouter une récompense</button>
+          <button id="equalBtn" class="ghost" type="button">Répartir équitablement</button>
+          <button id="normBtn" class="ghost" type="button">Ramener à 100&nbsp;%</button>
+        </div>
+        <p class="hint">
+          Le total n'a pas besoin de faire 100&nbsp;% : la chance réelle de chaque lot est toujours
+          <em>son poids ÷ somme des poids</em> (colonne «&nbsp;Chance réelle&nbsp;»). Un lot à 0&nbsp;% ne sort jamais.
+        </p>
+      </div>
+
+      <div class="card">
+        <h2>Options</h2>
+
+        <fieldset>
+          <legend>Taille des parts sur la roue</legend>
+          <label class="radio"><input type="radio" name="mode" value="proportional"> Proportionnelle aux chances</label>
+          <label class="radio"><input type="radio" name="mode" value="equal"> Toutes égales (les chances restent respectées)</label>
+        </fieldset>
+
+        <label class="check"><input type="checkbox" id="removeWinner"> Retirer le lot de la roue après l'avoir gagné</label>
+
+        <label class="range">
+          <span>Durée du tour : <output id="durVal">6</output>&nbsp;s</span>
+          <input type="range" id="duration" min="2" max="15" step="1" value="6">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>Test des probabilités</h2>
+        <p class="hint">Simule 10&nbsp;000 tirages avec exactement le même algorithme que la roue, sans la faire tourner.</p>
+        <div class="btn-row"><button id="simBtn" type="button">Lancer 10 000 tirages</button></div>
+        <div id="simResult" class="sim"></div>
+      </div>
+
+      <div class="btn-row end">
+        <button id="resetBtn" class="danger ghost" type="button">Réinitialiser la roue</button>
+      </div>
+    </section>
+  </main>
+
+  <canvas id="confetti" aria-hidden="true"></canvas>
+  <script src="script.js"></script>
+</body>
+</html>
